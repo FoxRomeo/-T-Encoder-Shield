@@ -1,0 +1,19 @@
+{
+  "build": {
+    "core": "ch55xduino",
+    "extra_flags": "-DCH552",
+    "f_cpu": "16000000L",
+    "mcu": "ch552",
+    "variant": "ch55xduino"
+  },
+  "frameworks": ["arduino"],
+  "name": "CH552",
+  "upload": {
+    "maximum_ram_size": 1280,
+    "maximum_size": 14336,
+    "protocol": "ch55xduino"
+  },
+  "url": "https://github.com/DeqingSun/ch55xduino",
+  "vendor": "Generic"
+}
+
