@@ -12,9 +12,9 @@
 ����Ѿ�����Ƭѡ��Ч�Ļ�����������ʹ��SPI0_DATA�Ϳ���
 *******************************************************************************/
 
-#include "..\Public\CH554.H"                                                          //������Ϣ��ӡ
-#include "..\Public\Debug.H"
-#include "SPI.H" 
+//#include "..\Public\CH554.H"                                                          //������Ϣ��ӡ
+//#include "..\Public\Debug.H"
+#include "spi.h"
 
 #pragma  NOAREGS
 
