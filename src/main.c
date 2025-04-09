@@ -1,4 +1,4 @@
-#include "SPI.h"
+#include "spi.h"
 
 // Define the number of LEDs
 #define NUM_LEDS 7
