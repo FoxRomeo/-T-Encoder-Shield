@@ -1,10 +1,12 @@
 {
-  "build": {
-    "core": "ch55xduino",
-    "extra_flags": "-DCH552",
-    "f_cpu": "16000000L",
+  "build": {    
+    "f_cpu": "16000000",
+    "size_iram": 256,
+    "size_xram": 1024,
+    "size_code": 14336,
+    "size_heap": 128,
     "mcu": "ch552",
-    "variant": "ch55xduino"
+    "cpu": "mcs51"
   },
   "frameworks": ["arduino"],
   "name": "CH552",
