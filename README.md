@@ -51,10 +51,17 @@ In der YAML den Block `api:` durch `mqtt: {broker: ..., username: ..., password:
 ## Stand der Prüfung
 - Die CH552-Firmware lässt sich kompilieren (6987 Byte von 14336). Ihre Parser- und Tastenlogik habe ich mit Mock-Funktionen auf dem PC getestet.
 - Die ESPHome-YAML besteht `esphome config` und `esphome compile` (ESPHome 2026.11.2, ohne Warnungen; RAM 25,8 %, Flash 50,3 %).
-- **Nicht an echter Hardware getestet.**
+- **An echter Hardware getestet (8. Dezember 2026):** Beide Chips sind geflasht.
+  - Die UART-Verbindung (`K..`-Zeilen und `A r g b`) funktioniert.
+  - Shield-Tasten 1/2, Encoder-Taster und Encoder-Drehung kommen in Home Assistant an. Im Uhrzeigersinn zählt der Encoder positiv, 1 Schritt pro Raste.
+  - Shield-LEDs, WS2812-LEDs (Farbreihenfolge GRB stimmt) und Buzzer funktionieren.
+
+## Hinweise aus dem Test
+- Den CH552 unter Linux flashen: `ch55xtool -f ch552_firmware.bin -r` (`pip install ch55xtool`). Die `.bin` entsteht aus der `.hex`, z. B. mit `objcopy -I ihex -O binary`. Für den USB-Zugriff braucht es root oder eine udev-Regel für `4348:55e0`. Der I/O-Fehler ganz am Ende (nach „Flashing chip. Done.“) ist harmlos.
+- Nach dem Flashen meldet sich der CH552 per USB als `1209:c550 CH55xduino`. Das kommt vom Arduino-Core, die Firmware selbst nutzt USB nicht.
+- Der T-U2T erscheint als `1a86:55d4` (CH9102) bzw. `/dev/ttyACM*`. Er versorgt den T-Encoder auch mit Strom.
+- ESPHome 2026.11 loggt Zustandsänderungen nicht auf DEBUG-Ebene. Zum Prüfen die Entitäten in Home Assistant ansehen.
 
 ## Offene Punkte
 - Welche LED-Nummer wo sitzt, steht nicht in der Doku. Mit `led_set` durchprobieren.
-- Ob das Shield seinen 5 V vom T-Encoder bekommt oder sein eigenes USB braucht, steht nicht in den Quellen. Bleibt die Beleuchtung dunkel, speise es über seinen Micro-USB.
-- Welche LED-Variante (WS2812 oder einzelne RGB-LEDs) dein T-Encoder hat, ist nicht geprüft.
-- GPIO36 bis 38 haben keine internen Pull-ups. Ich gehe davon aus, dass das Board externe hat, weil die LilyGO-Beispiele ohne zusätzliche Hardware laufen. Den Schaltplan habe ich nicht ausgewertet.
+- Im Test war das Shield zusätzlich über seinen Micro-USB versorgt. Ob es auch nur über den T-Encoder läuft, ist nicht geprüft.
