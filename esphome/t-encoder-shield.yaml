@@ -1,0 +1,213 @@
+# ESPHome-Konfiguration fuer LilyGO T-Encoder (ESP32) + T-Encoder Shield V1.0
+# Der ESP32 spricht per UART mit dem CH552 auf dem Shield (siehe ch552_firmware).
+#   ESP32 GPIO15 = RX (vom Shield-TX), GPIO4 = TX (zum Shield-RX), 9600 Baud
+#
+# Home Assistant bekommt:
+#   - 2 Binary-Sensoren: Shield Taste 1 / Taste 2
+#   - Drehencoder: Position (Sensor), Drehung (Event) und Taster (Binary-Sensor)
+#   - 1 RGB-Licht: alle LEDs des Shields gemeinsam
+#   - 1 RGB-Licht: die 2 WS2812-LEDs des T-Encoders (GPIO25)
+#   - Buzzer (GPIO19, passiv): Aktion esphome.<name>_play_rtttl(song)
+#   - Aktion esphome.<name>_led_set(index, red, green, blue) fuer einzelne LEDs
+
+esphome:
+  name: t-encoder-shield
+  friendly_name: T-Encoder Shield
+  on_boot:
+    priority: -100
+    then:
+      - delay: 1s
+      - script.execute: send_led
+
+esp32:
+  board: esp32dev
+  framework:
+    type: arduino
+
+logger:
+
+api:
+  encryption:
+    key: !secret api_key
+  actions:
+    - action: led_set
+      variables:
+        index: int
+        red: int
+        green: int
+        blue: int
+      then:
+        - uart.write:
+            id: shield_uart
+            data: !lambda |-
+              char buf[40];
+              snprintf(buf, sizeof(buf), "L %d %d %d %d\n", (int) index, (int) red, (int) green, (int) blue);
+              return std::vector<uint8_t>(buf, buf + strlen(buf));
+
+    - action: play_rtttl
+      variables:
+        song: string
+      then:
+        - rtttl.play:
+            rtttl: !lambda 'return song;'
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  ap:
+    ssid: "T-Encoder Fallback"
+    password: !secret ota_password
+
+captive_portal:
+
+uart:
+  id: shield_uart
+  rx_pin: GPIO15
+  tx_pin: GPIO4
+  baud_rate: 9600
+
+globals:
+  - id: led_r
+    type: float
+    initial_value: "0"
+  - id: led_g
+    type: float
+    initial_value: "0"
+  - id: led_b
+    type: float
+    initial_value: "0"
+
+# Tasten kommen als Zeile "K<t1><t2>" vom CH552 ("R" = CH552 wurde neu gestartet).
+interval:
+  - interval: 5ms
+    then:
+      - lambda: |-
+          static std::string line;
+          uint8_t c;
+          while (id(shield_uart).available()) {
+            id(shield_uart).read_byte(&c);
+            if (c == '\n') {
+              if (line.size() >= 3 && line[0] == 'K') {
+                id(shield_key1).publish_state(line[1] == '1');
+                id(shield_key2).publish_state(line[2] == '1');
+              } else if (line == "R") {
+                id(send_led).execute();
+              }
+              line.clear();
+            } else if (c != '\r' && line.size() < 16) {
+              line.push_back((char) c);
+            }
+          }
+
+binary_sensor:
+  - platform: template
+    id: shield_key1
+    name: "Shield Taste 1"
+  - platform: template
+    id: shield_key2
+    name: "Shield Taste 2"
+  # Encoder-Taster (GPIO38, aktiv low). GPIO36-39 sind nur Eingang und haben
+  # keine internen Pull-ups, das Board bringt eigene mit.
+  - platform: gpio
+    name: "Encoder Taster"
+    pin:
+      number: GPIO38
+      inverted: true
+    filters:
+      - delayed_on_off: 15ms
+
+# Drehencoder: A = GPIO36, B = GPIO37 (offizielle LilyGO-Beispiele nutzen 2 Schritte pro Raste)
+sensor:
+  - platform: rotary_encoder
+    name: "Encoder Position"
+    id: encoder_pos
+    pin_a: GPIO36
+    pin_b: GPIO37
+    resolution: 2
+    on_clockwise:
+      - event.trigger:
+          id: encoder_event
+          event_type: clockwise
+    on_anticlockwise:
+      - event.trigger:
+          id: encoder_event
+          event_type: counterclockwise
+
+# Pro Raste ein Ereignis, praktisch fuer Automationen (Lautstaerke, Helligkeit ...)
+event:
+  - platform: template
+    id: encoder_event
+    name: "Encoder Drehung"
+    event_types:
+      - clockwise
+      - counterclockwise
+
+# Die drei Kanaele des RGB-Lichts werden gesammelt; das Script wartet kurz
+# und schickt dann genau EIN "A r g b"-Kommando an den CH552.
+output:
+  # Passiver Buzzer an GPIO19 (LilyGO-Beispiel: LEDC-PWM, 2 kHz)
+  - platform: ledc
+    id: buzzer_out
+    pin: GPIO19
+  - platform: template
+    id: out_r
+    type: float
+    write_action:
+      - lambda: id(led_r) = state;
+      - script.execute: send_led
+  - platform: template
+    id: out_g
+    type: float
+    write_action:
+      - lambda: id(led_g) = state;
+      - script.execute: send_led
+  - platform: template
+    id: out_b
+    type: float
+    write_action:
+      - lambda: id(led_b) = state;
+      - script.execute: send_led
+
+script:
+  - id: send_led
+    mode: restart
+    then:
+      - delay: 20ms
+      - uart.write:
+          id: shield_uart
+          data: !lambda |-
+            char buf[32];
+            snprintf(buf, sizeof(buf), "A %d %d %d\n",
+                     (int) roundf(id(led_r) * 255.0f),
+                     (int) roundf(id(led_g) * 255.0f),
+                     (int) roundf(id(led_b) * 255.0f));
+            return std::vector<uint8_t>(buf, buf + strlen(buf));
+
+rtttl:
+  id: buzzer
+  output: buzzer_out
+
+light:
+  # WS2812-LEDs des T-Encoders (LilyGO-Beispiel base_WS2812C: GPIO25, 2 LEDs, GRB).
+  # Board-Variante mit einzelnen RGB-LEDs (25/26/27, aktiv low) braucht stattdessen
+  # ein rgb-Licht mit drei gpio/ledc-Outputs (inverted: true).
+  - platform: esp32_rmt_led_strip
+    name: "Encoder LEDs"
+    id: encoder_leds
+    pin: GPIO25
+    num_leds: 2
+    chipset: WS2812
+    rgb_order: GRB
+    restore_mode: RESTORE_DEFAULT_OFF
+  - platform: rgb
+    name: "Shield LEDs"
+    id: shield_leds
+    red: out_r
+    green: out_g
+    blue: out_b
+    restore_mode: RESTORE_DEFAULT_OFF
+    default_transition_length: 0s
