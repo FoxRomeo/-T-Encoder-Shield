@@ -53,7 +53,8 @@ api:
 
 ota:
   - platform: esphome
-    password: !secret ota_password
+    # Nutzt den Schluessel aus api: encryption: (Noise), kein OTA-Passwort mehr.
+    encryption: {}
 
 wifi:
   ssid: !secret wifi_ssid
@@ -201,8 +202,23 @@ light:
     pin: GPIO25
     num_leds: 2
     chipset: WS2812
-    rgb_order: GRB
+    channel_colors: GRB
     restore_mode: RESTORE_DEFAULT_OFF
+  # Die beiden WS2812 einzeln: Index 0 rechts vom USB, Index 1 links vom USB.
+  - platform: partition
+    name: "Encoder LED rechts"
+    id: encoder_led_1
+    segments:
+      - id: encoder_leds
+        from: 0
+        to: 0
+  - platform: partition
+    name: "Encoder LED links"
+    id: encoder_led_2
+    segments:
+      - id: encoder_leds
+        from: 1
+        to: 1
   - platform: rgb
     name: "Shield LEDs"
     id: shield_leds

@@ -28,10 +28,27 @@ Also braucht es zwei Firmwares: eine für den CH552 (Tasten melden, LEDs ansteue
 
 ## Schritt 2: ESP32 mit ESPHome
 1. `secrets.yaml.example` nach `secrets.yaml` kopieren und ausfüllen.
-2. `esphome run t-encoder-shield.yaml`. Der T-Encoder hat keinen USB-Chip, die erste Installation geht also nur mit dem T-U2T. Danach geht alles per OTA.
+2. `esphome run t-encoder-shield.yaml`. Der T-Encoder hat keinen USB-Chip, die erste Installation geht also nur mit dem T-U2T. Danach geht alles per OTA. OTA ist mit dem `api_key` verschlüsselt, ein OTA-Passwort gibt es nicht. Ohne den Schlüssel geht nur noch das Flashen per T-U2T.
 3. Home Assistant findet das Gerät automatisch. Es gibt `Shield Taste 1/2`, das Licht `Shield LEDs` und den Drehencoder des T-Encoders (siehe unten).
 
 Einzelne LEDs setzt die Aktion `esphome.t_encoder_shield_led_set` mit `index`, `red`, `green`, `blue`.
+
+### Shield-LEDs
+Auf dem Shield sitzen 7 APA102-LEDs in einer Kette (CH552: Daten P1.5, Takt P1.7). Am Gerät getestet:
+
+| `index` | LED im Schaltplan | Position |
+|---|---|---|
+| 0 | LED27 | unter der linken Taste |
+| 1 | LED26 | unter der rechten Taste |
+| 2 | LED4 | Reihe unter dem T-Encoder, unterste |
+| 3 | LED5 | Reihe, 2. von unten |
+| 4 | LED6 | Reihe, Mitte |
+| 5 | LED7 | Reihe, 2. von oben |
+| 6 | LED8 | Reihe, oberste |
+
+Die Firmware sendet 8 Frames wie das LilyGO-Beispiel. Index 7 ist nicht bestückt.
+
+GPIO13 und GPIO14 des ESP32 sind über 0-Ω-Widerstände (R11, R16) direkt auf Daten- und Taktleitung der LEDs gelegt, die Pegelwandler Q2/Q3 sind nicht bestückt. Diese beiden Pins in ESPHome nie als Ausgang verwenden, sonst treiben ESP32 und CH552 dieselbe Leitung.
 
 ## Drehencoder
 Der Encoder sitzt direkt am ESP32 (Pins aus dem offiziellen T-Encoder-Repo): A = GPIO36, B = GPIO37, Taster = GPIO38 (aktiv low). In Home Assistant erscheinen:
@@ -41,7 +58,8 @@ Der Encoder sitzt direkt am ESP32 (Pins aus dem offiziellen T-Encoder-Repo): A =
 Läuft die Zählrichtung falsch herum, tausche `pin_a` und `pin_b` in der YAML.
 
 ## LEDs und Buzzer des T-Encoders
-- `Encoder LEDs`: RGB-Licht für die WS2812-LEDs an GPIO25. Laut LilyGO-Beispiel `base_WS2812C` sind es 2 LEDs mit Farbreihenfolge GRB. Stimmen die Farben nicht, `rgb_order` in der YAML anpassen.
+- `Encoder LEDs`: RGB-Licht für beide WS2812-LEDs an GPIO25. Einzeln: `Encoder LED links` (links vom USB, Index 1) und `Encoder LED rechts` (rechts vom USB, Index 0).
+- Laut LilyGO-Beispiel `base_WS2812C` haben die LEDs die Farbreihenfolge GRB (am Gerät bestätigt). In der YAML steht das unter `channel_colors`.
 - Es gibt auch eine Board-Variante mit einzelnen RGB-LEDs an GPIO25/26/27 (aktiv low, Beispiel `base`). Dafür muss der Lichtblock umgebaut werden (siehe Kommentar in der YAML).
 - Buzzer an GPIO19, passiv (die LilyGO-Beispiele erzeugen den Ton per PWM). Melodien spielt die Aktion `esphome.t_encoder_shield_play_rtttl` mit `song`, z. B. `beep:d=16,o=5,b=180:c6`.
 
@@ -50,7 +68,7 @@ In der YAML den Block `api:` durch `mqtt: {broker: ..., username: ..., password:
 
 ## Stand der Prüfung
 - Die CH552-Firmware lässt sich kompilieren (6987 Byte von 14336). Ihre Parser- und Tastenlogik habe ich mit Mock-Funktionen auf dem PC getestet.
-- Die ESPHome-YAML besteht `esphome config` und `esphome compile` (ESPHome 2026.11.2, ohne Warnungen; RAM 25,8 %, Flash 50,3 %).
+- Die ESPHome-YAML besteht `esphome config` und `esphome compile` (ESPHome 2026.11.2; RAM 26,1 %, Flash 50,4 %). Einzige Warnung: GPIO15 ist ein Strapping-Pin. Er ist von LilyGO als UART-RX vorgegeben.
 - **An echter Hardware getestet (8. Dezember 2026):** Beide Chips sind geflasht.
   - Die UART-Verbindung (`K..`-Zeilen und `A r g b`) funktioniert.
   - Shield-Tasten 1/2, Encoder-Taster und Encoder-Drehung kommen in Home Assistant an. Im Uhrzeigersinn zählt der Encoder positiv, 1 Schritt pro Raste.
@@ -62,6 +80,11 @@ In der YAML den Block `api:` durch `mqtt: {broker: ..., username: ..., password:
 - Der T-U2T erscheint als `1a86:55d4` (CH9102) bzw. `/dev/ttyACM*`. Er versorgt den T-Encoder auch mit Strom.
 - ESPHome 2026.11 loggt Zustandsänderungen nicht auf DEBUG-Ebene. Zum Prüfen die Entitäten in Home Assistant ansehen.
 
-## Offene Punkte
-- Welche LED-Nummer wo sitzt, steht nicht in der Doku. Mit `led_set` durchprobieren.
-- Im Test war das Shield zusätzlich über seinen Micro-USB versorgt. Ob es auch nur über den T-Encoder läuft, ist nicht geprüft.
+## Stromversorgung
+Der Strom fließt nur vom T-Encoder zum Shield, nicht umgekehrt. Laut Schaltplan (`T-Encoder shield-V1.0.pdf`) hängt Pin 1 der Stiftleiste (VUSB, 5 V vom T-Encoder) über die Schottky-Diode D4 (SS34) am 5-V-Netz des Shields. Die Diode lässt Strom nur zum Shield durch. Der Micro-USB des Shields versorgt deshalb nur das Shield selbst (CH552, APA102), aber **nie den ESP32**.
+
+- So geht es: Den T-Encoder mit 5 V versorgen, dann läuft das Shield über D4 mit. Der Micro-USB am Shield bleibt leer.
+- Die USB-C-Buchse des T-Encoders ist kein normales USB. CC ist mit GPIO0 verbunden, D+/D− mit UART0 und SBU mit EN (siehe T-Encoder-Schaltplan). Ein USB-C-auf-C-Netzteil liefert dort keinen Strom, weil der Pulldown-Widerstand an CC fehlt.
+- Am einfachsten steckt der T-U2T dauerhaft an einem USB-Netzteil. Alternativ gehen 5 V direkt an die Stiftleisten des T-Encoders: P3 Pin 1 (VBUS) und P4 Pin 4 (GND).
+- D4 nicht überbrücken: Hängen dann beide USB-Seiten an Strom, speisen sie sich gegenseitig zurück.
+
